@@ -2,101 +2,189 @@
 # -*- coding: utf-8 -*-
 
 """
-Script per cambiare l'indirizzo MAC di un'interfaccia di rete su Linux
-usando il comando 'ip' (pacchetto iproute2). Richiede privilegi di root.
+MAC Address Changer - Linux
 
-Istruzioni:
-1) Imposta INTERFACCIA e NUOVO_MAC nelle costanti qui sotto.
-2) Esegui con: sudo python3 mac_change.py
+Modifica l'indirizzo MAC di un'interfaccia di rete Linux
+utilizzando il comando ip (iproute2).
+
+Richiede privilegi di root.
+
+ATTENZIONE:
+Utilizzare esclusivamente su interfacce proprie
+o in ambienti di laboratorio autorizzati.
 """
 
+import os
 import re
 import subprocess
 import sys
 
-# === PARAMETRI DA PERSONALIZZARE ============================================
-INTERFACCIA = "eth0"                 # es. "eth0", "wlan0", "enp3s0", ecc.
-NUOVO_MAC   = "00:11:22:33:44:55"    # formato XX:XX:XX:XX:XX:XX
-# ============================================================================
+# === CONFIGURAZIONE =================================
 
+INTERFACCIA = "eth0"
+NUOVO_MAC = "00:0c:29:9f:da:71"
 
-def run(cmd):
-    """
-    Esegue un comando di sistema e solleva un'eccezione se fallisce.
-    - cmd: lista di stringhe (es. ["ip", "link", "set", "eth0", "down"])
-    Usiamo check=True per far alzare CalledProcessError in caso di errore.
-    """
-    subprocess.run(cmd, check=True)
-
-
-def get_current_mac(iface):
-    """
-    Ritorna l'indirizzo MAC corrente dell'interfaccia 'iface'
-    leggendo l'output di 'ip link show <iface>'.
-    Se non viene trovato, ritorna None.
-    """
-    out = subprocess.check_output(["ip", "link", "show", iface], text=True)
-    m = re.search(r"link/ether\s+([0-9a-f:]{17})", out, re.IGNORECASE)
-    if m:
-        return m.group(1)
-    return None
+# ====================================================
 
 
 def is_valid_mac(addr):
-    """
-    Verifica che la stringa 'addr' sia un MAC valido nel formato XX:XX:XX:XX:XX:XX
-    composto da cifre esadecimali.
-    """
-    return re.fullmatch(r"[0-9a-fA-F]{2}(:[0-9a-fA-F]{2}){5}", addr) is not None
+    """Controlla il formato e la validità del MAC."""
 
+    if not re.fullmatch(
+        r"[0-9a-fA-F]{2}(:[0-9a-fA-F]{2}){5}",
+        addr
+    ):
+        return False
+
+    first_octet = int(addr[:2], 16)
+
+    # Rifiuta indirizzi multicast e indirizzi tutti zero
+    if first_octet & 1:
+        return False
+
+    if addr.lower() == "00:00:00:00:00:00":
+        return False
+
+    return True
+
+
+def run(cmd):
+    """Esegue un comando di sistema."""
+
+    return subprocess.run(
+        cmd,
+        check=True,
+        capture_output=True,
+        text=True
+    )
+
+
+def get_current_mac(iface):
+    """Legge il MAC attuale dell'interfaccia."""
+
+    result = run(["ip", "link", "show", "dev", iface])
+
+    match = re.search(
+        r"link/ether\s+([0-9a-fA-F:]{17})",
+        result.stdout
+    )
+
+    if match:
+        return match.group(1)
+
+    return None
 
 
 def main():
-    iface = INTERFACCIA
-    new_mac = NUOVO_MAC
 
-    if not iface:
+    # Verifica privilegi amministrativi
+    if os.geteuid() != 0:
+        print("[!] Esegui lo script con sudo.")
+        return 1
+
+    # Verifica interfaccia
+    if not INTERFACCIA:
         print("[!] Interfaccia non specificata.")
         return 1
 
-    if not is_valid_mac(new_mac):
-        print("[!] MAC non valido.")
+    # Verifica indirizzo MAC
+    if not is_valid_mac(NUOVO_MAC):
+        print("[!] Indirizzo MAC non valido.")
         return 1
 
+    interface_down = False
+
     try:
-        current_before = get_current_mac(iface)
-        print("[i] MAC attuale di {}: {}".format(iface, current_before))
 
-        print("[+] Spengo la scheda di rete {}...".format(iface))
-        run(["ip", "link", "set", iface, "down"])
+        # Lettura MAC originale
+        current_mac = get_current_mac(INTERFACCIA)
 
-        print("[+] Imposto il nuovo MAC {}...".format(new_mac))
-        run(["ip", "link", "set", iface, "address", new_mac])
-
-        print("[+] Riattivo la scheda di rete {}...".format(iface))
-        run(["ip", "link", "set", iface, "up"])
-
-        current_after = get_current_mac(iface)
-        print("[i] MAC finale: {}".format(current_after))
-
-        if current_after and current_after.lower() == new_mac.lower():
-            print("[✓] MAC cambiato con successo.")
-            return 0
-        else:
-            print("[!] Il MAC non coincide con quello richiesto.")
+        if not current_mac:
+            print("[!] Impossibile leggere il MAC attuale.")
             return 2
 
-    except subprocess.CalledProcessError as e:
-        print("[!] Errore durante l'esecuzione: {}".format(e))
+        print(f"[i] Interfaccia: {INTERFACCIA}")
+        print(f"[i] MAC originale: {current_mac}")
+        print(f"[i] MAC richiesto: {NUOVO_MAC}")
+
+        if current_mac.lower() == NUOVO_MAC.lower():
+            print("[i] Il MAC richiesto è già impostato.")
+            return 0
+
+        # Disattivazione interfaccia
+        print("[+] Disattivazione interfaccia...")
+
+        run([
+            "ip", "link", "set",
+            "dev", INTERFACCIA, "down"
+        ])
+
+        interface_down = True
+
+        # Modifica MAC
+        print("[+] Modifica indirizzo MAC...")
+
+        run([
+            "ip", "link", "set",
+            "dev", INTERFACCIA,
+            "address", NUOVO_MAC
+        ])
+
+        # Riattivazione interfaccia
+        print("[+] Riattivazione interfaccia...")
+
+        run([
+            "ip", "link", "set",
+            "dev", INTERFACCIA, "up"
+        ])
+
+        interface_down = False
+
+        # Verifica finale
+        final_mac = get_current_mac(INTERFACCIA)
+
+        print(f"[i] MAC finale: {final_mac}")
+
+        if final_mac and final_mac.lower() == NUOVO_MAC.lower():
+            print("[✓] MAC modificato correttamente.")
+            return 0
+
+        print("[!] Verifica del MAC non riuscita.")
         return 3
 
-    except FileNotFoundError:
-        print("[!] Comando 'ip' non trovato.")
+    except subprocess.CalledProcessError as error:
+
+        print(f"[!] Errore comando di sistema: {error}")
+
+        if error.stderr:
+            print(error.stderr.strip())
+
         return 4
 
-    except Exception as e:
-        print("[!] Errore imprevisto: {}".format(e))
+    except FileNotFoundError:
+
+        print("[!] Comando 'ip' non trovato.")
         return 5
+
+    except Exception as error:
+
+        print(f"[!] Errore imprevisto: {error}")
+        return 6
+
+    finally:
+
+        # Se lo script si interrompe mentre l'interfaccia
+        # è disattivata, prova a riattivarla.
+        if interface_down:
+            print("[!] Tentativo di riattivazione interfaccia...")
+
+            try:
+                run([
+                    "ip", "link", "set",
+                    "dev", INTERFACCIA, "up"
+                ])
+            except subprocess.CalledProcessError:
+                print("[!] Riattivazione non riuscita.")
 
 
 if __name__ == "__main__":
