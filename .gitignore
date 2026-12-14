@@ -1,9 +1,21 @@
+# Environment variables e credenziali
 .env
+.env.*
+!.env.example
+
+# Chiavi e certificati
 *.pem
 *.key
+*.crt
+*.p12
+*.pfx
+
+# File temporanei
 *.swp
 *.swo
 __pycache__/
 *.pyc
+
+# Editor e sistema operativo
 .vscode/
 .DS_Store
