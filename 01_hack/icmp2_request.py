@@ -2,75 +2,95 @@
 # -*- coding: utf-8 -*-
 
 """
-Invia un ICMP Echo Request con Scapy e analizza
-la risposta ricevuta, mostrando i campi IP e ICMP.
+ICMP Packet Analysis - Scapy
 
-Sorgente: IP automatico dell'interfaccia
-Destinazione: 1.1.1.1
-Interfaccia: eth0
+Invia un ICMP Echo Request e analizza la risposta ricevuta.
+
+Configurazione:
+- IP sorgente: automatico
+- IP destinazione: 127.0.0.1
+- Interfaccia: lo
+- Timeout: 3 secondi
+- TTL: 64
+
+Obiettivi didattici:
+- Comprendere il protocollo IPv4.
+- Analizzare il protocollo ICMP.
+- Esaminare il payload.
+- Visualizzare il pacchetto in formato esadecimale.
+
+Ambiente: Kali Linux su VMware Workstation Pro.
 """
 
 import os
 import sys
 
-from scapy.all import IP, ICMP, sr1, conf, hexdump
+from scapy.all import (
+    IP,
+    ICMP,
+    sr1,
+    conf,
+    hexdump,
+    get_if_addr,
+    get_if_list
+)
 
+# === PARAMETRI =================================
 
-# === PARAMETRI =====================
+DST_IP = "127.0.0.1"
+IFACE = "lo"
 
-DST_IP = "1.1.1.1"
-IFACE = "eth0"
 TIMEOUT = 3
 TTL = 64
+
 PAYLOAD = b"ping-test-scapy"
 
-# ==================================
+ICMP_ID = 0x1234
+ICMP_SEQ = 1
+
+# ===============================================
 
 
 def explain_ip(ip):
-    """Spiega i campi principali dell'header IP."""
+    """Analizza i principali campi dell'header IPv4."""
 
-    lines = []
-
-    lines.append(f"--- Livello IP (IPv{ip.version}) ---")
-    lines.append(f"version = {ip.version}")
-    lines.append(f"ihl = {ip.ihl}")
-    lines.append(f"tos = {ip.tos}")
-    lines.append(f"len = {ip.len}")
-    lines.append(f"id = {ip.id}")
-    lines.append(f"flags = {ip.flags}")
-    lines.append(f"frag = {ip.frag}")
-    lines.append(f"ttl = {ip.ttl}")
-    lines.append(f"proto = {ip.proto}")
-    lines.append(f"chksum = {ip.chksum}")
-    lines.append(f"src = {ip.src}")
-    lines.append(f"dst = {ip.dst}")
-    lines.append(f"options = {ip.options}")
+    lines = [
+        f"--- Livello IP (IPv{ip.version}) ---",
+        f"version = {ip.version}",
+        f"ihl = {ip.ihl}",
+        f"tos = {ip.tos}",
+        f"len = {ip.len}",
+        f"id = {ip.id}",
+        f"flags = {ip.flags}",
+        f"frag = {ip.frag}",
+        f"ttl = {ip.ttl}",
+        f"proto = {ip.proto}",
+        f"chksum = {ip.chksum}",
+        f"src = {ip.src}",
+        f"dst = {ip.dst}",
+        f"options = {ip.options}"
+    ]
 
     return "\n".join(lines)
 
 
 def explain_icmp(icmp):
-    """Spiega i campi principali dell'header ICMP."""
+    """Analizza i principali campi dell'header ICMP."""
 
-    lines = []
-
-    lines.append("--- Livello ICMP ---")
-    lines.append(f"type = {icmp.type}")
-    lines.append(f"code = {icmp.code}")
-    lines.append(f"chksum = {icmp.chksum}")
-
-    if hasattr(icmp, "id"):
-        lines.append(f"id = {icmp.id}")
-
-    if hasattr(icmp, "seq"):
-        lines.append(f"seq = {icmp.seq}")
+    lines = [
+        "--- Livello ICMP ---",
+        f"type = {icmp.type}",
+        f"code = {icmp.code}",
+        f"chksum = {icmp.chksum}",
+        f"id = {icmp.id}",
+        f"seq = {icmp.seq}"
+    ]
 
     return "\n".join(lines)
 
 
 def explain_payload(pkt):
-    """Mostra i dati trasportati dal pacchetto ICMP."""
+    """Analizza i dati contenuti nel pacchetto."""
 
     data = bytes(pkt[ICMP].payload)
 
@@ -78,54 +98,68 @@ def explain_payload(pkt):
     print(f"Lunghezza: {len(data)} byte")
 
     if data:
-        print(f"Testo: {data.decode('utf-8', errors='replace')!r}")
-        print("HEX:", " ".join(f"{b:02x}" for b in data[:32]))
+        print(
+            "Testo:",
+            repr(data.decode("utf-8", errors="replace"))
+        )
+
+        print(
+            "HEX:",
+            " ".join(f"{byte:02x}" for byte in data[:32])
+        )
+
     else:
         print("Payload vuoto")
 
 
 def main():
 
-    # Verifica privilegi amministrativi
-    if hasattr(os, "geteuid") and os.geteuid() != 0:
+    # Verifica dei privilegi amministrativi
+    if os.geteuid() != 0:
         print("[!] Esegui lo script con sudo.")
         return 1
 
+    # Disabilita i messaggi automatici di Scapy
     conf.verb = 0
 
     try:
 
-        # Rilevamento automatico IP sorgente
-        route = conf.route.route(DST_IP, dev=IFACE)
+        # Verifica che l'interfaccia esista
+        if IFACE not in get_if_list():
+            print(f"[!] Interfaccia {IFACE} non trovata.")
+            return 2
 
-        SRC_IP = route[1]
+        # Rilevamento automatico IP sorgente
+        SRC_IP = get_if_addr(IFACE)
 
         if not SRC_IP or SRC_IP == "0.0.0.0":
             print("[!] Impossibile individuare l'IP sorgente.")
             return 2
 
         print(
-            f"[*] Invio ICMP Echo Request da "
-            f"{SRC_IP} a {DST_IP} su {IFACE}..."
+            f"[*] Invio ICMP Echo Request "
+            f"da {SRC_IP} a {DST_IP} su {IFACE}..."
         )
 
-        # Costruzione pacchetto
+        # Costruzione del livello IP
         ip_layer = IP(
             src=SRC_IP,
             dst=DST_IP,
             ttl=TTL
         )
 
+        # Costruzione della richiesta ICMP
         icmp_request = ICMP(
             type=8,
             code=0,
-            id=0x1234,
-            seq=1
+            id=ICMP_ID,
+            seq=ICMP_SEQ
         )
 
+        # Assemblaggio del pacchetto
         packet = ip_layer / icmp_request / PAYLOAD
 
-        # Invio e attesa risposta
+        # Invio e attesa della risposta
         response = sr1(
             packet,
             iface=IFACE,
@@ -138,34 +172,45 @@ def main():
             print("[*] Verifica rete, routing e filtri ICMP.")
             return 3
 
+        # Verifica dei livelli ricevuti
         if not response.haslayer(IP) or not response.haslayer(ICMP):
-            print("[!] Risposta ricevuta, ma non è una risposta IP/ICMP valida.")
+            print("[!] Risposta IP/ICMP non valida.")
             return 4
 
-        if response[ICMP].type != 0:
-            print("[!] Ricevuto un messaggio ICMP diverso da Echo Reply.")
-            print(response.summary())
+        # Verifica Echo Reply
+        received_icmp = response[ICMP]
+
+        if received_icmp.type != 0 or received_icmp.code != 0:
+            print("[!] Messaggio ricevuto diverso da Echo Reply.")
+            return 4
+
+        # Verifica identificativo e sequenza
+        if (
+            received_icmp.id != ICMP_ID
+            or received_icmp.seq != ICMP_SEQ
+        ):
+            print("[!] Identificativo o sequenza non corrispondenti.")
             return 4
 
         print("\n[+] Risposta ICMP Echo Reply ricevuta!")
-        print("\n--- ANALISI DEL PACCHETTO ---\n")
 
-        # Analisi IP
+        # Analisi del pacchetto IP
+        print("\n--- ANALISI DEL PACCHETTO ---\n")
         print(explain_ip(response[IP]))
 
+        # Analisi del pacchetto ICMP
         print()
-
-        # Analisi ICMP
-        print(explain_icmp(response[ICMP]))
-
-        print()
+        print(explain_icmp(received_icmp))
 
         # Analisi payload
+        print()
         explain_payload(response)
 
+        # Riepilogo
         print("\n--- RIEPILOGO ---")
         print(response.summary())
 
+        # Visualizzazione esadecimale
         print("\n--- HEXDUMP ---")
         hexdump(response)
 
