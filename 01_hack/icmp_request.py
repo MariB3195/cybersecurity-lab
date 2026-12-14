@@ -2,83 +2,124 @@
 # -*- coding: utf-8 -*-
 
 """
-Invia un ping (ICMP Echo Request) con Scapy specificando IP sorgente e destinazione.
-- Sorgente:     192.168.58.138
-- Destinazione: 192.168.58.137
-- Interfaccia:  eth0
+ICMP Echo Request - Scapy
 
-Esecuzione:
-    sudo python3 ping_spoofed.py
+Invia una richiesta ICMP Echo Request e attende
+una risposta ICMP Echo Reply.
+
+Configurazione di test:
+- IP destinazione: 127.0.0.1 (localhost)
+- Interfaccia: lo
+- TTL: 64
+- Timeout: 2 secondi
+
+Obiettivo didattico:
+Comprendere la struttura dei pacchetti IPv4 e ICMP
+e utilizzare Scapy per inviare e analizzare pacchetti.
+
+Ambiente:
+Kali Linux su VMware Workstation Pro.
+
+Utilizzo esclusivamente in laboratorio autorizzato.
 """
 
 import os
 import sys
+
 from scapy.all import IP, ICMP, sr1, conf
 
-# === Parametri ===========
-SRC_IP  = "192.168.134.134"
-DST_IP  = "1.1.1.1"
-IFACE   = "eth0"
-TIMEOUT = 2         # secondi di attesa per la risposta
-TTL     = 64        # TTL del pacchetto IP
+# === PARAMETRI ==================================
+
+DST_IP = "127.0.0.1"
+IFACE = "lo"
+
+TIMEOUT = 2
+TTL = 64
+
 PAYLOAD = b"ping-test-scapy"
-# =========================
+
+# ================================================
+
 
 def main():
-    # Verifica privilegi: servono per impostare sorgente e inviare raw socket
-    if hasattr(os, "geteuid") and os.geteuid() != 0:
-        print("[!] Questo script richiede privilegi di root (sudo).")
+
+    # Verifica dei privilegi di amministratore
+    if os.geteuid() != 0:
+        print("[!] Esegui lo script con sudo.")
         return 1
 
-    # Riduci verbosità Scapy (evita log rumorosi)
+    # Disabilita i messaggi dettagliati di Scapy
     conf.verb = 0
 
-    # Costruzione del livello IP:
-    # - src: IP sorgente (spoofed/clonato)
-    # - dst: IP destinazione
-    # - ttl: Time To Live
-    ip_layer = IP(src=SRC_IP, dst=DST_IP, ttl=TTL)
+    # Costruzione del pacchetto IP
+    ip_layer = IP(
+        dst=DST_IP,
+        ttl=TTL
+    )
 
-    # Costruzione del livello ICMP:
-    # - type=8 -> Echo Request
-    # - id/seq impostati per tracciabilità
-    """
-    Campo       Significato         Interpretazione Python
-    type=8      Echo Request        valore intero 8
-    id=0x1234   identificatore      ICMP    intero 4660
-    seq=1       numero di sequenza  intero 1
-    """
-    icmp_req = ICMP(type=8, id=0x1234, seq=1)
+    # Costruzione del pacchetto ICMP Echo Request
+    icmp_req = ICMP(
+        type=8,
+        id=0x1234,
+        seq=1
+    )
 
-    # Pacchetto finale: IP / ICMP / payload
+    # Assemblaggio dei livelli:
+    # IP / ICMP / Payload
     packet = ip_layer / icmp_req / PAYLOAD
 
-    print(f"[*] Invio ICMP Echo Request da {SRC_IP} a {DST_IP} su {IFACE}…")
+    print(
+        f"[*] Invio ICMP Echo Request "
+        f"verso {DST_IP} su {IFACE}..."
+    )
 
     try:
-        # sr1 invia e attende UNA risposta (Echo Reply) entro TIMEOUT secondi
-        response = sr1(packet, iface=IFACE, timeout=TIMEOUT)
+
+        # Invio del pacchetto e attesa della risposta
+        response = sr1(
+            packet,
+            iface=IFACE,
+            timeout=TIMEOUT,
+            verbose=0
+        )
 
         if response is None:
-            print("[!] Nessuna risposta ricevuta (timeout).")
-            print("    Possibili cause: host down, filtro ICMP, anti-spoofing, route errata.")
+            print("[!] Nessuna risposta ricevuta.")
             return 2
 
-        # Mostra un riepilogo leggibile del pacchetto di risposta
-        print("[✓] Risposta ricevuta:")
-        response.show()  # dettagli completi
-        print(f"[i] Riepilogo: {response.summary()}")
+        # Verifica che la risposta contenga ICMP
+        if not response.haslayer(ICMP):
+            print("[!] Risposta ricevuta, ma non è ICMP.")
+            return 3
+
+        # Verifica ICMP Echo Reply (type 0)
+        if response[ICMP].type != 0:
+            print("[!] Risposta ICMP diversa da Echo Reply.")
+            response.show()
+            return 4
+
+        print("[+] ICMP Echo Reply ricevuta!")
+
+        # Visualizzazione dei dettagli
+        print("\n--- ANALISI DEL PACCHETTO ---")
+        response.show()
+
+        print("\n--- RIEPILOGO ---")
+        print(response.summary())
+
         return 0
 
     except PermissionError:
-        print("[!] Permesso negato: esegui con sudo.")
-        return 3
-    except OSError as e:
-        print(f"[!] Errore di sistema: {e}")
-        return 4
-    except Exception as e:
-        print(f"[!] Errore imprevisto: {e}")
+        print("[!] Permesso negato: utilizza sudo.")
         return 5
+
+    except OSError as error:
+        print(f"[!] Errore di sistema: {error}")
+        return 6
+
+    except Exception as error:
+        print(f"[!] Errore imprevisto: {error}")
+        return 7
 
 
 if __name__ == "__main__":
