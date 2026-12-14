@@ -41,7 +41,21 @@ cybersecurity-lab/
 ## Practical Exercises
 
 | Script | Description |
-|---|---|
+cybersecurity-lab/
+│
+├── 01_hack/
+│   ├── colab_tracer_sim.py
+│   ├── icmp2_request.py
+│   ├── icmp_request.py
+│   ├── mac_change.py
+│   ├── tcp_packet_receive.py
+│   └── tcp_packet_send.py
+│
+├── backup/
+│   └── icmp2_request_old.py
+│
+├── .gitignore
+└── README.md|---|---|
 | `colab_tracer_sim.py` | Simulated traceroute exercise |
 | `icmp_request.py` | ICMP packet transmission |
 | `icmp2_request.py` | ICMP packet transmission and analysis |
